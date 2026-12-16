@@ -27,6 +27,8 @@ from config import (
 logger = logging.getLogger(__name__)
 
 FAILURE_COOLDOWN = 60.0  # seconds: the source is skipped after a failure
+# A dead provider must not hold a user's message longer than a few seconds.
+HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0, read=10.0, write=10.0, pool=5.0)
 
 
 @dataclass(frozen=True)
@@ -232,7 +234,7 @@ class RateService:
             self._client = None
 
     async def quotes(self, base: str = 'USD', required: Iterable[str] = (),
-                     preference: str = settings.AUTO) -> Quotes:
+                     preference: str = settings.AUTO, *, refresh: bool = False) -> Quotes:
         """Rates to base and the source per currency.
 
         A source without the needed currency category is skipped, so a fiat
@@ -252,7 +254,7 @@ class RateService:
                                   for code in needed):
                 continue
 
-            provider_rates = await self._rates_of(source, base)
+            provider_rates = await self._rates_of(source, base, refresh=refresh)
             if provider_rates is None:
                 self._cooldowns[name] = now + self._failure_cooldown
                 continue
@@ -277,11 +279,12 @@ class RateService:
             order.insert(0, primary)
         return order
 
-    async def _rates_of(self, source: RateSource, base: str) -> dict[str, float] | None:
+    async def _rates_of(self, source: RateSource, base: str, *,
+                        refresh: bool = False) -> dict[str, float] | None:
         """Source rates from cache or network; None means unavailable."""
         key = (source.name, base)
         cached = self._cache.get(key)
-        if cached and (time.time() - cached[0]) < self._cache_lifetime:
+        if not refresh and cached and (time.time() - cached[0]) < self._cache_lifetime:
             return cached[1]
         try:
             rates = await source.fetch(self._http_client(), base)
@@ -297,6 +300,5 @@ class RateService:
 
     def _http_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            timeout = httpx.Timeout(15.0, connect=15.0, read=30.0, write=30.0, pool=5.0)
-            self._client = httpx.AsyncClient(timeout=timeout)
+            self._client = httpx.AsyncClient(timeout=HTTP_TIMEOUT)
         return self._client

@@ -108,7 +108,24 @@ class RateLimitMiddleware(BaseMiddleware):
 
 # ── Lifespan ───────────────────────────────────────────────
 
-async def on_startup(svc: Services):
+WARMUP_INTERVAL = 60.0  # seconds between background rate refreshes
+
+async def warm_rates(svc: Services) -> None:
+    """Keep the rate cache warm so the first message after a pause answers at once.
+
+    The task itself is nearly free: while the cache is fresh, quotes() returns
+    from memory. A provider that is dead only costs the cooldown timeout once.
+    """
+    while True:
+        try:
+            # Each conversion uses USD as the base, so warm every provider's USD cache.
+            # Include currencies outside Frankfurter so the normal fallbacks stay warm too.
+            await svc.rates.quotes('USD', catalog.ALL_CODES, refresh=True)
+        except Exception as error:
+            logger.warning("Rate warm-up failed: %s", error)
+        await asyncio.sleep(WARMUP_INTERVAL)
+
+async def on_startup(svc: Services) -> asyncio.Task:
     """Publishes what is visible before the first message to Telegram: commands and profile."""
     logger.info("Starting bot...")
     for lang in settings.LANGUAGES:
@@ -121,7 +138,7 @@ async def on_startup(svc: Services):
         await svc.bot.set_my_short_description(t('bot_short_description', lang), language_code=lang)
         await svc.bot.set_my_description(t('bot_description', lang), language_code=lang)
     logger.info("Bot commands and description are set")
-
+    return asyncio.create_task(warm_rates(svc), name="warm_rates")
 
 async def on_shutdown(svc: Services):
     logger.info("Shutting down...")
@@ -498,8 +515,9 @@ async def main():
 
     register_handlers(services.dp, services)
 
+    warmup_task: asyncio.Task | None = None
     try:
-        await on_startup(services)
+        warmup_task = await on_startup(services)
         logger.info("Starting polling...")
         await services.dp.start_polling(
             services.bot,
@@ -512,6 +530,12 @@ async def main():
     except Exception as error:
         logger.error("Fatal error: %s", error)
     finally:
+        if warmup_task is not None:
+            warmup_task.cancel()
+            try:
+                await warmup_task
+            except asyncio.CancelledError:
+                pass
         await on_shutdown(services)
 
 
