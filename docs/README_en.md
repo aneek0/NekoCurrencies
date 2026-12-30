@@ -40,7 +40,8 @@ Rates in the example are made up — a stub source replaced the live one.
 | Message | What gets recognised | Mode |
 |---|---|---|
 | `100 dollars`, `50€`, `$50`, `1000 rubles` | amount + currency | any |
-| `1.5k bucks`, `1.5kk`, `1,5к usd` | `k`/`kk` shorthand | any |
+| `2к грн`, `40кк доларов`, `1.5k USD` | thousands (`к`/`k`) and millions (`кк`/`kk`) | any |
+| `40 тыщ рублей`, `2 тысячи евро`, `1,5 тыс. грн`, `3 млн USD` | Russian multipliers with a currency | any |
 | `0.5 bitcoin`, `10 bitkov` | crypto | any |
 | `EUR 20`, `20 usd` | currency code before the amount | standard |
 | `(20 + 5) * 4 dollars` | arithmetic | standard |

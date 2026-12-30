@@ -64,6 +64,28 @@ class TestAmounts:
     def test_suffix_kk(self):
         assert parse("2кк долларов") == Query(2_000_000.0, "USD")
 
+    @pytest.mark.parametrize("text,expected", [
+        ("40 тыщ рублей", Query(40_000, "RUB")),
+        ("2 тысячи евро", Query(2_000, "EUR")),
+        ("2к грн", Query(2_000, "UAH")),
+        ("40кк доларов", Query(40_000_000, "USD")),
+        ("1,5 тыс. грн", Query(1_500, "UAH")),
+        ("1 тыща ₽", Query(1_000, "RUB")),
+        ("$5 тысяч", Query(5_000, "USD")),
+        ("EUR 2 млн", Query(2_000_000, "EUR")),
+        ("2 ТЫЩИ ₴", Query(2_000, "UAH")),
+        ("40 тыщ просмотров за 2 грн", Query(2, "UAH")),
+        ("10к подписчиков за 2кк долларов", Query(2_000_000, "USD")),
+        ("40 тыщ", None),
+        ("2 тысячи", None),
+        ("5 тысячелетий евро", None),
+    ])
+    def test_amount_multipliers(self, text: str, expected: Query | None) -> None:
+        assert parse(text) == expected
+
+    def test_word_multiplier(self) -> None:
+        assert parse("две тыщи гривен", "advanced") == Query(2_000, "UAH")
+
     def test_math(self):
         assert parse("(20 + 5) * 4 доллара") == Query(100.0, "USD")
 
